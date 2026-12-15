@@ -281,6 +281,17 @@ function getLocalTimestamp(key){
 function setLocalTimestamp(key,timestamp){
   if(timestamp)localStorage.setItem(metaKey(key),timestamp);
 }
+
+/* Stöd för båda varianterna av Smart Platform-svarets fältnamn. */
+function cloudValue(result){
+  if(!result)return null;
+  if(Object.prototype.hasOwnProperty.call(result,"value"))return result.value;
+  if(Object.prototype.hasOwnProperty.call(result,"data"))return result.data;
+  return null;
+}
+function cloudTimestamp(result){
+  return result?.updatedAt||result?.updated_at||null;
+}
 function validDate(value){
   const time=Date.parse(value||"");
   return Number.isFinite(time)?time:0;
@@ -312,6 +323,7 @@ function refreshAppFromLocalStorage(){
  */
 async function saveToCloud(key,value){
   if(!CLOUD_KEYS.includes(key))return;
+
   setLocalData(key,value);
 
   const localTimestamp=new Date().toISOString();
@@ -338,7 +350,8 @@ async function saveToCloud(key,value){
 
       if(pendingSaves.get(key)?.saveId===saveId){
         pendingSaves.delete(key);
-        setLocalTimestamp(key,result.updatedAt);
+        const timestamp=cloudTimestamp(result);
+        if(timestamp)setLocalTimestamp(key,timestamp);
       }
     }catch(error){
       console.error("Molnsparning misslyckades:",error);
@@ -368,27 +381,28 @@ async function flushPendingSaves(){
 async function runCloudSynchronization(){
   if(!smartPlatform||!cloudUser)return;
 
+  const syncingUserId=cloudUser.id;
   cloudReady=false;
   await flushPendingSaves();
 
-  const marker=await smartPlatform.data.getWithMeta(
+  const markerResult=await smartPlatform.data.getWithMeta(
     CLOUD_APP_ID,CLOUD_INIT_KEY
   );
-  const initialized=!!marker;
+  const initialized=!!cloudValue(markerResult);
 
   let imported=0;
   let uploaded=0;
-  let unchanged=0;
 
   for(const key of CLOUD_KEYS){
-    if(!cloudUser)return;
+    if(!cloudUser||cloudUser.id!==syncingUserId)return;
 
     const localRaw=localStorage.getItem(key);
     let localValue=null;
 
     if(localRaw!==null){
-      try{localValue=JSON.parse(localRaw)}
-      catch(error){
+      try{
+        localValue=JSON.parse(localRaw);
+      }catch(error){
         console.warn("Ogiltig lokal data:",key,error);
         continue;
       }
@@ -398,40 +412,53 @@ async function runCloudSynchronization(){
       CLOUD_APP_ID,key
     );
 
+    const remoteValue=cloudValue(cloudResult);
+    const remoteTimestamp=cloudTimestamp(cloudResult);
+    const hasCloudData=cloudResult!==null&&cloudResult!==undefined;
+
     const localTime=getLocalTimestamp(key);
     const localMs=validDate(localTime);
-    const cloudMs=validDate(cloudResult?.updatedAt);
+    const cloudMs=validDate(remoteTimestamp);
 
-    if(!cloudResult){
+    if(!hasCloudData){
       if(localRaw!==null){
         const saved=await smartPlatform.data.setWithMeta(
           CLOUD_APP_ID,key,localValue
         );
-        setLocalTimestamp(key,saved.updatedAt);
+        const timestamp=cloudTimestamp(saved);
+        if(timestamp)setLocalTimestamp(key,timestamp);
         uploaded++;
       }
       continue;
     }
 
     if(localRaw===null){
-      setLocalData(key,cloudResult.value);
-      setLocalTimestamp(key,cloudResult.updatedAt);
+      setLocalData(key,remoteValue);
+      if(remoteTimestamp)setLocalTimestamp(key,remoteTimestamp);
       imported++;
       continue;
     }
 
+    /*
+     * Första synkroniseringen: lokal data på den första enheten
+     * används som utgångspunkt, även om en molnrad redan finns.
+     */
     if(!initialized&&!localTime){
       const saved=await smartPlatform.data.setWithMeta(
         CLOUD_APP_ID,key,localValue
       );
-      setLocalTimestamp(key,saved.updatedAt);
+      const timestamp=cloudTimestamp(saved);
+      if(timestamp)setLocalTimestamp(key,timestamp);
       uploaded++;
       continue;
     }
 
+    /*
+     * En ny enhet utan lokal tidsstämpel ska ta emot molndata.
+     */
     if(!localTime){
-      setLocalData(key,cloudResult.value);
-      setLocalTimestamp(key,cloudResult.updatedAt);
+      setLocalData(key,remoteValue);
+      if(remoteTimestamp)setLocalTimestamp(key,remoteTimestamp);
       imported++;
       continue;
     }
@@ -440,24 +467,23 @@ async function runCloudSynchronization(){
       const saved=await smartPlatform.data.setWithMeta(
         CLOUD_APP_ID,key,localValue
       );
-      setLocalTimestamp(key,saved.updatedAt);
+      const timestamp=cloudTimestamp(saved);
+      if(timestamp)setLocalTimestamp(key,timestamp);
       uploaded++;
     }else if(cloudMs>localMs){
-      setLocalData(key,cloudResult.value);
-      setLocalTimestamp(key,cloudResult.updatedAt);
+      setLocalData(key,remoteValue);
+      if(remoteTimestamp)setLocalTimestamp(key,remoteTimestamp);
       imported++;
-    }else{
-      unchanged++;
     }
   }
+
+  if(!cloudUser||cloudUser.id!==syncingUserId)return;
 
   if(!initialized){
     await smartPlatform.data.setWithMeta(
       CLOUD_APP_ID,CLOUD_INIT_KEY,{initialized:true}
     );
   }
-
-  if(!cloudUser)return;
 
   cloudReady=true;
 
@@ -486,7 +512,9 @@ async function synchronizeCloudData(){
       "Synkroniseringen misslyckades: "+(error.message||error),
       "error"
     );
-  }).finally(()=>{syncPromise=null});
+  }).finally(()=>{
+    syncPromise=null;
+  });
 
   return syncPromise;
 }
@@ -556,49 +584,83 @@ document.addEventListener("visibilitychange",()=>{
 accountRegister.addEventListener("click",async()=>{
   const email=accountEmail.value.trim();
   const password=accountPassword.value;
-  if(!email||!password){showAccountMessage("Fyll i e-postadress och lösenord.","error");return}
-  if(password.length<6){showAccountMessage("Lösenordet måste innehålla minst 6 tecken.","error");return}
+
+  if(!email||!password){
+    showAccountMessage("Fyll i e-postadress och lösenord.","error");
+    return;
+  }
+  if(password.length<6){
+    showAccountMessage("Lösenordet måste innehålla minst 6 tecken.","error");
+    return;
+  }
+
   accountRegister.disabled=true;
   try{
     if(!smartPlatform)throw new Error("Molnanslutningen är inte klar.");
+
     const {data,error}=await smartPlatform.auth.register(email,password);
     if(error)throw error;
+
     if(data.user&&!data.session){
-      showAccountMessage("Kontot är skapat! Kontrollera din e-post och bekräfta kontot innan du loggar in.","success");
+      showAccountMessage(
+        "Kontot är skapat! Kontrollera din e-post och bekräfta kontot innan du loggar in.",
+        "success"
+      );
     }else if(data.user){
       updateAccountUI(data.user);
       await synchronizeCloudData();
     }
   }catch(error){
     showAccountMessage("Kunde inte skapa konto: "+(error.message||error),"error");
-  }finally{accountRegister.disabled=false}
+  }finally{
+    accountRegister.disabled=false;
+  }
 });
 
 accountLogin.addEventListener("click",async()=>{
   const email=accountEmail.value.trim();
   const password=accountPassword.value;
-  if(!email||!password){showAccountMessage("Fyll i e-postadress och lösenord.","error");return}
+
+  if(!email||!password){
+    showAccountMessage("Fyll i e-postadress och lösenord.","error");
+    return;
+  }
+
   accountLogin.disabled=true;
   try{
     if(!smartPlatform)throw new Error("Molnanslutningen är inte klar.");
+
     const {data,error}=await smartPlatform.auth.login(email,password);
     if(error)throw error;
+
     updateAccountUI(data.user);
     await synchronizeCloudData();
   }catch(error){
     cloudReady=false;
     showAccountMessage("Kunde inte logga in: "+(error.message||error),"error");
-  }finally{accountLogin.disabled=false}
+  }finally{
+    accountLogin.disabled=false;
+  }
 });
 
 accountReset.addEventListener("click",async()=>{
   const email=accountEmail.value.trim();
-  if(!email){showAccountMessage("Skriv in din e-postadress först.","error");return}
+
+  if(!email){
+    showAccountMessage("Skriv in din e-postadress först.","error");
+    return;
+  }
+
   try{
     if(!smartPlatform)throw new Error("Molnanslutningen är inte klar.");
+
     const {error}=await smartPlatform.auth.resetPassword(email);
     if(error)throw error;
-    showAccountMessage("Om adressen finns registrerad skickas instruktioner för att återställa lösenordet.","success");
+
+    showAccountMessage(
+      "Om adressen finns registrerad skickas instruktioner för att återställa lösenordet.",
+      "success"
+    );
   }catch(error){
     showAccountMessage("Kunde inte skicka återställningsmejl: "+(error.message||error),"error");
   }
@@ -607,10 +669,17 @@ accountReset.addEventListener("click",async()=>{
 accountLogout.addEventListener("click",async()=>{
   try{
     if(!smartPlatform)return;
+
     cloudReady=false;
+    pendingSaves.clear();
+
     await smartPlatform.auth.logout();
     updateAccountUI(null);
-    showAccountMessage("Du är utloggad. Dina lokala uppgifter finns kvar på den här enheten.","success");
+
+    showAccountMessage(
+      "Du är utloggad. Dina lokala uppgifter finns kvar på den här enheten.",
+      "success"
+    );
   }catch(error){
     showAccountMessage("Kunde inte logga ut: "+(error.message||error),"error");
   }
@@ -619,52 +688,68 @@ accountLogout.addEventListener("click",async()=>{
 /* GEMENSAMMA HJÄLPFUNKTIONER */
 
 function selectedIngredients(){
-  return Array.from(document.querySelectorAll("#ingredients input:checked")).map(cb=>cb.value);
+  return Array.from(document.querySelectorAll("#ingredients input:checked"))
+    .map(cb=>cb.value);
 }
+
 function saveIngredients(){
   savedIngredients=selectedIngredients();
   localStorage.setItem("drinkIngredients",JSON.stringify(savedIngredients));
   window.smartCloudSave?.("drinkIngredients",savedIngredients);
 }
+
 function saveFavorites(){
   localStorage.setItem("drinkFavorites",JSON.stringify(favorites));
   window.smartCloudSave?.("drinkFavorites",favorites);
 }
+
 function saveRatings(){
   localStorage.setItem("drinkRatingsV1",JSON.stringify(ratings));
   window.smartCloudSave?.("drinkRatingsV1",ratings);
 }
+
 function saveShopping(){
   localStorage.setItem("drinkShoppingDrinks",JSON.stringify(shoppingDrinks));
   localStorage.setItem("drinkPurchasedShopping",JSON.stringify(purchasedShopping));
   localStorage.setItem("drinkAutoAddedShopping",JSON.stringify(autoAddedShopping));
+
   window.smartCloudSave?.("drinkShoppingDrinks",shoppingDrinks);
   window.smartCloudSave?.("drinkPurchasedShopping",purchasedShopping);
   window.smartCloudSave?.("drinkAutoAddedShopping",autoAddedShopping);
 }
 
 function renderMyDrinks(){
-  const rated=drinks.filter(d=>Number.isInteger(ratings[d.name])&&ratings[d.name]>=1&&ratings[d.name]<=5)
+  const rated=drinks
+    .filter(d=>Number.isInteger(ratings[d.name])&&ratings[d.name]>=1&&ratings[d.name]<=5)
     .sort((a,b)=>ratings[b.name]-ratings[a.name]||a.name.localeCompare(b.name,"sv"));
+
   document.querySelector("#myDrinksSection summary").textContent=`🥂 Mina drinkar (${rated.length})`;
+
   if(!rated.length){
     myDrinksDiv.innerHTML=`<p class="muted">Dina betygsatta drinkar visas här. Öppna ett drinkkort och ge det 1–5 stjärnor.</p>`;
     return;
   }
+
   const average=rated.reduce((sum,d)=>sum+ratings[d.name],0)/rated.length;
+
   myDrinksDiv.innerHTML=`
     <div class="my-drinks-stats">
       <div class="my-drinks-stat"><strong>${average.toFixed(1).replace(".",",")} ★</strong><span class="muted">Snittbetyg</span></div>
       <div class="my-drinks-stat"><strong>${rated.length}</strong><span class="muted">Betygsatta drinkar</span></div>
     </div><div id="myDrinksList"></div>`;
+
   const list=myDrinksDiv.querySelector("#myDrinksList");
   const selected=selectedIngredients();
+
   rated.forEach(d=>list.appendChild(createDrinkCard(d,selected,"mydrinks")));
 }
 
 function esc(s){
-  return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  return String(s).replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
 }
+
 function restoreFocusAndScroll(scrollY,selector){
   if(selector)requestAnimationFrame(()=>{
     const target=document.querySelector(selector);
@@ -678,24 +763,28 @@ Object.entries(categories).forEach(([cat,items])=>{
   const category=document.createElement("details");
   category.className="category";
   category.open=false;
+
   const heading=document.createElement("summary");
   heading.textContent=cat;
   category.appendChild(heading);
+
   items.forEach(item=>{
     const label=document.createElement("label");
     const cb=document.createElement("input");
+
     cb.type="checkbox";
     cb.value=item;
     cb.checked=savedIngredients.includes(item);
+
     cb.addEventListener("change",()=>{
-      const scrollY=window.scrollY;
       saveIngredients();
       updateResults();
-      restoreFocusAndScroll(scrollY,null);
     });
+
     label.append(cb,document.createTextNode(" "+item));
     category.appendChild(label);
   });
+
   ingredientsDiv.appendChild(category);
 });
 
@@ -706,18 +795,23 @@ profileOptions.forEach(p=>{
   btn.type="button";
   btn.className="profile-btn";
   btn.innerHTML=`<span class="emoji">${p.emoji}</span><span>${p.name}</span>`;
+
   btn.addEventListener("click",()=>{
-    const scrollY=window.scrollY;
-    selectedProfiles=selectedProfiles.includes(p.name)?selectedProfiles.filter(x=>x!==p.name):[...selectedProfiles,p.name];
+    selectedProfiles=selectedProfiles.includes(p.name)
+      ?selectedProfiles.filter(x=>x!==p.name)
+      :[...selectedProfiles,p.name];
+
     btn.classList.toggle("active",selectedProfiles.includes(p.name));
     updateResults();
-    restoreFocusAndScroll(scrollY,null);
   });
+
   profilesDiv.appendChild(btn);
 });
 
 function setBarIngredient(item,checked){
-  const checkbox=Array.from(document.querySelectorAll("#ingredients input")).find(cb=>cb.value===item);
+  const checkbox=Array.from(document.querySelectorAll("#ingredients input"))
+    .find(cb=>cb.value===item);
+
   if(checkbox)checkbox.checked=checked;
   saveIngredients();
 }
@@ -728,7 +822,9 @@ function renderFavorites(){
   favoritesDiv.innerHTML="";
   const selected=selectedIngredients();
   const favs=drinks.filter(d=>favorites.includes(d.name));
+
   document.querySelector("#favoritesSection summary").textContent=`⭐ Mina favoriter (${favs.length})`;
+
   if(!favs.length){
     favoritesDiv.innerHTML=`<p class="muted">Du har inga favoriter ännu. Tryck på ☆ vid en drink för att spara den.</p>`;
   }else{
@@ -739,26 +835,39 @@ function renderFavorites(){
 function toggleFavorite(drinkName,sourceCard){
   const fromFavorites=sourceCard?.closest("#favorites");
   let anchor=sourceCard;
+
   if(fromFavorites){
-    anchor=sourceCard.nextElementSibling||sourceCard.previousElementSibling||document.querySelector("#favoritesSection summary");
+    anchor=sourceCard.nextElementSibling||
+      sourceCard.previousElementSibling||
+      document.querySelector("#favoritesSection summary");
   }
+
   const oldTop=anchor?.getBoundingClientRect().top??null;
   const isFavorite=favorites.includes(drinkName);
-  favorites=isFavorite?favorites.filter(n=>n!==drinkName):[...favorites,drinkName];
+
+  favorites=isFavorite
+    ?favorites.filter(n=>n!==drinkName)
+    :[...favorites,drinkName];
+
   saveFavorites();
   renderFavorites();
+
   document.querySelectorAll(".favorite-btn").forEach(btn=>{
     const card=btn.closest(".drink");
     const name=card?.dataset.drink;
     if(!name)return;
+
     const active=favorites.includes(name);
     btn.classList.toggle("active",active);
     btn.textContent=active?"★":"☆";
     btn.title=active?"Ta bort favorit":"Spara favorit";
     btn.setAttribute("aria-label",btn.title);
   });
+
   if(anchor&&oldTop!==null)requestAnimationFrame(()=>{
-    if(anchor.isConnected)window.scrollBy(0,anchor.getBoundingClientRect().top-oldTop);
+    if(anchor.isConnected){
+      window.scrollBy(0,anchor.getBoundingClientRect().top-oldTop);
+    }
   });
 }
 
@@ -768,49 +877,74 @@ function renderShoppingListPreservingPosition(){
   const active=document.activeElement;
   const card=active?.closest?.(".drink");
   const oldTop=card?.getBoundingClientRect().top??null;
+
   renderShoppingList();
+
   if(card&&oldTop!==null)requestAnimationFrame(()=>{
-    if(card.isConnected)window.scrollBy(0,card.getBoundingClientRect().top-oldTop);
+    if(card.isConnected){
+      window.scrollBy(0,card.getBoundingClientRect().top-oldTop);
+    }
   });
 }
+
 function refreshShoppingButtons(){
   const selected=selectedIngredients();
+
   document.querySelectorAll("[data-shopping-button]").forEach(btn=>{
     const name=btn.dataset.shoppingButton;
     const drink=drinks.find(d=>d.name===name);
     if(!drink)return;
+
     const inShopping=shoppingDrinks.includes(name);
     const hasEverything=drink.recipe.every(([item])=>selected.includes(item));
+
     btn.classList.toggle("selected",inShopping);
     btn.disabled=hasEverything&&!inShopping;
-    btn.textContent=inShopping?"✓ Tillagd i inköpslistan":(hasEverything?"✓ Har allt":"🛒 + Inköpslista");
+    btn.textContent=inShopping
+      ?"✓ Tillagd i inköpslistan"
+      :(hasEverything?"✓ Har allt":"🛒 + Inköpslista");
   });
 }
+
 function addDrinkToShopping(name){
   if(!shoppingDrinks.includes(name))shoppingDrinks.push(name);
   saveShopping();
   renderShoppingListPreservingPosition();
   refreshShoppingButtons();
 }
+
 function removeDrinkFromShopping(name){
   shoppingDrinks=shoppingDrinks.filter(n=>n!==name);
   saveShopping();
   renderShoppingListPreservingPosition();
   refreshShoppingButtons();
 }
+
 function getShoppingItems(chosen){
   const needed=new Map();
+
   chosen.forEach(d=>{
     d.recipe.forEach(([item])=>{
-      if(!needed.has(item))needed.set(item,{optional:false,drinks:[]});
+      if(!needed.has(item)){
+        needed.set(item,{optional:false,drinks:[]});
+      }
       needed.get(item).drinks.push(d.name);
     });
+
     (d.garnishes||[]).forEach(item=>{
-      if(!needed.has(item))needed.set(item,{optional:true,drinks:[]});
-      if(!needed.get(item).drinks.includes(d.name))needed.get(item).drinks.push(d.name);
+      if(!needed.has(item)){
+        needed.set(item,{optional:true,drinks:[]});
+      }
+      if(!needed.get(item).drinks.includes(d.name)){
+        needed.get(item).drinks.push(d.name);
+      }
     });
   });
-  chosen.forEach(d=>d.recipe.forEach(([item])=>{if(needed.has(item))needed.get(item).optional=false}));
+
+  chosen.forEach(d=>d.recipe.forEach(([item])=>{
+    if(needed.has(item))needed.get(item).optional=false;
+  }));
+
   return needed;
 }
 
@@ -819,25 +953,45 @@ function renderShoppingList(){
     if(el.open)openShoppingRecipes.add(el.dataset.drink);
     else openShoppingRecipes.delete(el.dataset.drink);
   });
+
   const active=document.activeElement;
   const activeItem=active?.dataset?.shopItem;
   const wasShoppingCheckbox=active?.matches?.("[data-shop-item]");
   const scrollY=window.scrollY;
+
   const selected=selectedIngredients();
   const chosen=drinks.filter(d=>shoppingDrinks.includes(d.name));
   const needed=getShoppingItems(chosen);
+
   const allItems=[...needed.keys()].sort((a,b)=>a.localeCompare(b,"sv"));
-  const activeItems=allItems.filter(item=>!selected.includes(item)&&!purchasedShopping.includes(item));
+  const activeItems=allItems.filter(item=>
+    !selected.includes(item)&&!purchasedShopping.includes(item)
+  );
   const completedItems=allItems.filter(item=>purchasedShopping.includes(item));
+
   if(chosen.length===0){
     shoppingPanel.innerHTML=`<p class="muted">Lägg till drinkar med knappen ”+ Inköpslista” så samlar vi ingredienserna här.</p>`;
     return;
   }
+
   const recipesHtml=chosen.map(d=>{
-    const recipeItems=d.recipe.map(([item,amount])=>`<li>${esc(amount)} ${esc(item)}</li>`).join("");
-    const garnishes=(d.garnishes||[]).map(item=>`<li>${esc(item)} <small class="muted">(valfri garnering)</small></li>`).join("");
+    const recipeItems=d.recipe
+      .map(([item,amount])=>`<li>${esc(amount)} ${esc(item)}</li>`)
+      .join("");
+
+    const garnishes=(d.garnishes||[])
+      .map(item=>`<li>${esc(item)} <small class="muted">(valfri garnering)</small></li>`)
+      .join("");
+
     return `<details class="shopping-recipe" data-drink="${esc(d.name)}" ${openShoppingRecipes.has(d.name)?"open":""}>
-      <summary>${esc(d.name)}</summary><div class="shopping-recipe-content"><strong>Ingredienser</strong><ul>${recipeItems}${garnishes}</ul><strong>Gör så här</strong><p><em>${esc(d.steps)}</em></p></div></details>`;
+      <summary>${esc(d.name)}</summary>
+      <div class="shopping-recipe-content">
+        <strong>Ingredienser</strong>
+        <ul>${recipeItems}${garnishes}</ul>
+        <strong>Gör så här</strong>
+        <p><em>${esc(d.steps)}</em></p>
+      </div>
+    </details>`;
   }).join("");
 
   shoppingPanel.innerHTML=`
@@ -845,16 +999,28 @@ function renderShoppingList(){
     <h3 class="shopping-heading">🛒 Att handla (${activeItems.length})</h3>
     ${activeItems.length?activeItems.map(item=>{
       const info=needed.get(item);
-      return `<label class="shopping-row"><input type="checkbox" data-shop-item="${esc(item)}"><span>${esc(item)} ${info.optional?'<small class="muted">(valfritt)</small>':""}</span><span class="qty">${info.drinks.map(esc).join(", ")}</span></label>`;
+      return `<label class="shopping-row">
+        <input type="checkbox" data-shop-item="${esc(item)}">
+        <span>${esc(item)} ${info.optional?'<small class="muted">(valfritt)</small>':""}</span>
+        <span class="qty">${info.drinks.map(esc).join(", ")}</span>
+      </label>`;
     }).join(""):`<p class="muted">Inget kvar att handla just nu. 🎉</p>`}
     <h3 class="shopping-heading">✅ Klart handlat (${completedItems.length})</h3>
     ${completedItems.length?completedItems.map(item=>{
       const info=needed.get(item);
-      return `<label class="shopping-row done"><input type="checkbox" data-shop-item="${esc(item)}" checked><span>${esc(item)} ${info.optional?'<small class="muted">(valfritt)</small>':""}</span><span class="qty">${info.drinks.map(esc).join(", ")}</span></label>`;
+      return `<label class="shopping-row done">
+        <input type="checkbox" data-shop-item="${esc(item)}" checked>
+        <span>${esc(item)} ${info.optional?'<small class="muted">(valfritt)</small>':""}</span>
+        <span class="qty">${info.drinks.map(esc).join(", ")}</span>
+      </label>`;
     }).join(""):`<p class="muted">Inga inköpta ingredienser ännu.</p>`}
-    <div class="drink-actions"><button class="action-btn" id="copyShopping">📋 Kopiera lista</button><button class="action-btn" id="clearShopping">Töm inköpslistan</button></div>
+    <div class="drink-actions">
+      <button class="action-btn" id="copyShopping">📋 Kopiera lista</button>
+      <button class="action-btn" id="clearShopping">Töm inköpslistan</button>
+    </div>
     <p class="muted">Valfria garneringar ingår också. Receptmängderna är inte rekommenderade flaskstorlekar.</p>
-    <h4>🍹 Recept för dina valda drinkar</h4>${recipesHtml}`;
+    <h4>🍹 Recept för dina valda drinkar</h4>
+    ${recipesHtml}`;
 
   shoppingPanel.querySelectorAll(".shopping-recipe").forEach(el=>{
     el.addEventListener("toggle",()=>{
@@ -866,19 +1032,27 @@ function renderShoppingList(){
   shoppingPanel.querySelectorAll("[data-shop-item]").forEach(cb=>{
     cb.addEventListener("change",()=>{
       const item=cb.dataset.shopItem;
+
       if(cb.checked){
-        if(!purchasedShopping.includes(item))purchasedShopping.push(item);
+        if(!purchasedShopping.includes(item)){
+          purchasedShopping.push(item);
+        }
+
         if(!selectedIngredients().includes(item)){
-          if(!autoAddedShopping.includes(item))autoAddedShopping.push(item);
+          if(!autoAddedShopping.includes(item)){
+            autoAddedShopping.push(item);
+          }
           setBarIngredient(item,true);
         }
       }else{
         purchasedShopping=purchasedShopping.filter(x=>x!==item);
+
         if(autoAddedShopping.includes(item)){
           autoAddedShopping=autoAddedShopping.filter(x=>x!==item);
           setBarIngredient(item,false);
         }
       }
+
       saveShopping();
       updateResults();
     });
@@ -886,18 +1060,30 @@ function renderShoppingList(){
 
   document.getElementById("copyShopping").addEventListener("click",()=>{
     const text=["Inköpslista",...activeItems.map(x=>"- "+x)].join("\n");
+
     if(navigator.clipboard&&navigator.clipboard.writeText){
-      navigator.clipboard.writeText(text).then(()=>alert("Inköpslistan kopierades.")).catch(()=>alert(text));
-    }else alert(text);
+      navigator.clipboard.writeText(text)
+        .then(()=>alert("Inköpslistan kopierades."))
+        .catch(()=>alert(text));
+    }else{
+      alert(text);
+    }
   });
 
   document.getElementById("clearShopping").addEventListener("click",()=>{
-    shoppingDrinks=[];purchasedShopping=[];autoAddedShopping=[];
-    openShoppingRecipes.clear();saveShopping();updateResults();
+    shoppingDrinks=[];
+    purchasedShopping=[];
+    autoAddedShopping=[];
+    openShoppingRecipes.clear();
+    saveShopping();
+    updateResults();
   });
 
   if(wasShoppingCheckbox&&activeItem){
-    restoreFocusAndScroll(scrollY,`[data-shop-item="${CSS.escape(activeItem)}"]`);
+    restoreFocusAndScroll(
+      scrollY,
+      `[data-shop-item="${CSS.escape(activeItem)}"]`
+    );
   }
 }
 
@@ -906,45 +1092,73 @@ function renderShoppingList(){
 function createDrinkCard(drink,selected,context="results"){
   const base=drink.recipe.map(r=>r[0]);
   const missing=base.filter(x=>!selected.includes(x));
-  const status=missing.length===0?"possible":(base.some(x=>selected.includes(x))?"almost":"missing");
+  const status=missing.length===0
+    ?"possible"
+    :(base.some(x=>selected.includes(x))?"almost":"missing");
+
   const isFavorite=favorites.includes(drink.name);
   const inShopping=shoppingDrinks.includes(drink.name);
   const hasEverything=missing.length===0;
+
   const card=document.createElement("div");
   card.className="drink "+status;
   card.dataset.drink=drink.name;
+
   const cardKey=context+"|"+drink.name;
   card.dataset.cardKey=cardKey;
+
   if(openDrinkKey===cardKey)card.classList.add("open");
 
   const header=document.createElement("div");
   header.className="drink-header";
+
   const title=document.createElement("strong");
   title.textContent=drink.name;
+
   const fav=document.createElement("button");
-  fav.type="button";fav.className="favorite-btn"+(isFavorite?" active":"");
+  fav.type="button";
+  fav.className="favorite-btn"+(isFavorite?" active":"");
   fav.textContent=isFavorite?"★":"☆";
   fav.title=isFavorite?"Ta bort favorit":"Spara favorit";
   fav.setAttribute("aria-label",fav.title);
   fav.addEventListener("click",()=>toggleFavorite(drink.name,card));
-  header.append(title,fav);card.appendChild(header);
+
+  header.append(title,fav);
+  card.appendChild(header);
 
   const details=document.createElement("div");
   details.className="details";
-  const recipeItems=drink.recipe.map(([item,amount])=>`<li class="${selected.includes(item)?"":"missing-ingredient"}">${esc(amount)} ${esc(item)}</li>`).join("");
-  const garnishes=(drink.garnishes||[]).map(g=>`<li style="color:#888">Garnering: ${esc(g)} (valfritt)</li>`).join("");
+
+  const recipeItems=drink.recipe.map(([item,amount])=>
+    `<li class="${selected.includes(item)?"":"missing-ingredient"}">${esc(amount)} ${esc(item)}</li>`
+  ).join("");
+
+  const garnishes=(drink.garnishes||[])
+    .map(g=>`<li style="color:#888">Garnering: ${esc(g)} (valfritt)</li>`)
+    .join("");
+
   const profile=(drink.profiles||[]).join(" · ");
   const rating=ratings[drink.name]||0;
 
   details.innerHTML=`
     <p><small>Smakprofil: ${esc(profile||"Ej angiven")}</small></p>
     <h4>Recept</h4>
-    ${missing.length?`<p class="missing-ingredient">Saknas hemma: ${missing.map(esc).join(", ")}</p>`:`<p style="color:green;font-weight:bold">Du har allt som behövs! 🎉</p>`}
-    <ul>${recipeItems}${garnishes}</ul><p><em>${esc(drink.steps)}</em></p>
-    <div class="drink-actions"><button class="action-btn ${inShopping?"selected":""}" data-shopping-button="${esc(drink.name)}" ${hasEverything&&!inShopping?"disabled":""}>${inShopping?"✓ Tillagd i inköpslistan":(hasEverything?"✓ Har allt":"🛒 + Inköpslista")}</button></div>
-    <div class="rating-panel"><strong>Ditt betyg</strong>
+    ${missing.length
+      ?`<p class="missing-ingredient">Saknas hemma: ${missing.map(esc).join(", ")}</p>`
+      :`<p style="color:green;font-weight:bold">Du har allt som behövs! 🎉</p>`}
+    <ul>${recipeItems}${garnishes}</ul>
+    <p><em>${esc(drink.steps)}</em></p>
+    <div class="drink-actions">
+      <button class="action-btn ${inShopping?"selected":""}" data-shopping-button="${esc(drink.name)}" ${hasEverything&&!inShopping?"disabled":""}>
+        ${inShopping?"✓ Tillagd i inköpslistan":(hasEverything?"✓ Har allt":"🛒 + Inköpslista")}
+      </button>
+    </div>
+    <div class="rating-panel">
+      <strong>Ditt betyg</strong>
       <div class="rating-stars" role="group" aria-label="Betygsätt ${esc(drink.name)}">
-      ${[1,2,3,4,5].map(value=>`<button type="button" class="rating-star ${value<=rating?"active":""}" data-rating="${value}" aria-label="${value} av 5 stjärnor" aria-pressed="${value===rating}">★</button>`).join("")}
+        ${[1,2,3,4,5].map(value=>
+          `<button type="button" class="rating-star ${value<=rating?"active":""}" data-rating="${value}" aria-label="${value} av 5 stjärnor" aria-pressed="${value===rating}">★</button>`
+        ).join("")}
       </div>
       <small class="muted">${rating?rating+" av 5 stjärnor":"Inte betygsatt ännu"}</small>
       ${rating?'<button type="button" class="action-btn" data-clear-rating>Ta bort betyg</button>':""}
@@ -953,23 +1167,33 @@ function createDrinkCard(drink,selected,context="results"){
   details.querySelectorAll("[data-rating]").forEach(btn=>{
     btn.addEventListener("click",()=>{
       ratings[drink.name]=Number(btn.dataset.rating);
-      saveRatings();updateResults();
+      saveRatings();
+      updateResults();
     });
   });
+
   const clearRating=details.querySelector("[data-clear-rating]");
-  if(clearRating)clearRating.addEventListener("click",()=>{
-    delete ratings[drink.name];saveRatings();updateResults();
-  });
+  if(clearRating){
+    clearRating.addEventListener("click",()=>{
+      delete ratings[drink.name];
+      saveRatings();
+      updateResults();
+    });
+  }
+
   details.querySelector("[data-shopping-button]").addEventListener("click",()=>{
     if(inShopping)removeDrinkFromShopping(drink.name);
     else if(!hasEverything)addDrinkToShopping(drink.name);
   });
+
   title.addEventListener("click",()=>{
     openDrinkKey=openDrinkKey===cardKey?null:cardKey;
+
     document.querySelectorAll(".drink").forEach(other=>{
       other.classList.toggle("open",other.dataset.cardKey===openDrinkKey);
     });
   });
+
   card.appendChild(details);
   return card;
 }
@@ -978,56 +1202,84 @@ function createDrinkCard(drink,selected,context="results"){
 
 function updateResults({restorePosition=true}={}){
   const active=document.activeElement;
-  const activeShopItem=active?.matches?.("[data-shop-item]")?active.dataset.shopItem:null;
+
+  const activeShopItem=active?.matches?.("[data-shop-item]")
+    ?active.dataset.shopItem:null;
   const shopItemTop=activeShopItem?active.getBoundingClientRect().top:null;
+
   const activeShoppingDrink=active?.dataset?.shoppingButton;
-  const shoppingButtonTop=activeShoppingDrink?active.getBoundingClientRect().top:null;
+  const shoppingButtonTop=activeShoppingDrink
+    ?active.getBoundingClientRect().top:null;
 
   const selected=selectedIngredients();
   const term=searchInput.value.toLowerCase().trim();
 
-  /* OBS: ingen saveIngredients här. En omrendering är ingen ändring. */
+  /* En omrendering ska inte räknas som en ändring av barskåpet. */
   renderFavorites();
   renderMyDrinks();
 
   const filtered=drinks.filter(d=>{
-    const matchesSearch=!term||d.name.toLowerCase().includes(term)||
+    const matchesSearch=!term||
+      d.name.toLowerCase().includes(term)||
       d.recipe.some(r=>r[0].toLowerCase().includes(term))||
       (d.garnishes||[]).some(g=>g.toLowerCase().includes(term));
+
     const p=d.profiles||[];
-    const matchesProfile=!selectedProfiles.length||selectedProfiles.some(x=>p.includes(x));
+    const matchesProfile=!selectedProfiles.length||
+      selectedProfiles.some(x=>p.includes(x));
+
     return matchesSearch&&matchesProfile;
   });
 
   const ranked=filtered.map(drink=>{
     const count=drink.recipe.filter(r=>selected.includes(r[0])).length;
-    return {drink,count,possible:count===drink.recipe.length};
+    return{
+      drink,
+      count,
+      possible:count===drink.recipe.length
+    };
   }).filter(x=>{
     if(term)return true;
     if(mode==="shop")return true;
     return selected.length===0||x.count>0;
   });
 
-  ranked.sort((a,b)=>Number(b.possible)-Number(a.possible)||b.count-a.count||drinks.indexOf(a.drink)-drinks.indexOf(b.drink));
+  ranked.sort((a,b)=>
+    Number(b.possible)-Number(a.possible)||
+    b.count-a.count||
+    drinks.indexOf(a.drink)-drinks.indexOf(b.drink)
+  );
+
   resultsDiv.innerHTML="";
+
   if(!ranked.length){
     resultsDiv.innerHTML=`<p>Inga drinkar matchar dina val. Testa en annan smakprofil eller sökning.</p>`;
   }else{
-    ranked.forEach(x=>resultsDiv.appendChild(createDrinkCard(x.drink,selected,"results")));
+    ranked.forEach(x=>{
+      resultsDiv.appendChild(createDrinkCard(x.drink,selected,"results"));
+    });
   }
 
-  document.getElementById("resultsHeading").textContent=mode==="shop"?"🛒 Drinkar att handla till":"🍹 Drinkförslag";
+  document.getElementById("resultsHeading").textContent=
+    mode==="shop"?"🛒 Drinkar att handla till":"🍹 Drinkförslag";
+
   renderShoppingList();
 
   if(restorePosition)requestAnimationFrame(()=>{
-    let target=null,oldTop=null;
+    let target=null;
+    let oldTop=null;
+
     if(activeShopItem){
-      target=Array.from(document.querySelectorAll("[data-shop-item]")).find(el=>el.dataset.shopItem===activeShopItem);
+      target=Array.from(document.querySelectorAll("[data-shop-item]"))
+        .find(el=>el.dataset.shopItem===activeShopItem);
       oldTop=shopItemTop;
     }else if(activeShoppingDrink){
-      target=document.querySelector(`[data-shopping-button="${CSS.escape(activeShoppingDrink)}"]`);
+      target=document.querySelector(
+        `[data-shopping-button="${CSS.escape(activeShoppingDrink)}"]`
+      );
       oldTop=shoppingButtonTop;
     }
+
     if(target&&oldTop!==null){
       target.focus({preventScroll:true});
       window.scrollBy(0,target.getBoundingClientRect().top-oldTop);
@@ -1038,13 +1290,12 @@ function updateResults({restorePosition=true}={}){
 /* LÄGESVÄLJARE */
 
 function setMode(next){
-  const scrollY=window.scrollY;
   mode=next;
   makeModeBtn.classList.toggle("active",mode==="make");
   shopModeBtn.classList.toggle("active",mode==="shop");
   updateResults();
-  restoreFocusAndScroll(scrollY,null);
 }
+
 makeModeBtn.addEventListener("click",()=>setMode("make"));
 shopModeBtn.addEventListener("click",()=>setMode("shop"));
 searchInput.addEventListener("input",updateResults);
@@ -1052,25 +1303,40 @@ searchInput.addEventListener("input",updateResults);
 /* ÅTERSTÄLL BARSKÅP */
 
 document.getElementById("resetIngredients").addEventListener("click",()=>{
-  document.querySelectorAll("#ingredients input").forEach(cb=>cb.checked=false);
+  document.querySelectorAll("#ingredients input").forEach(cb=>{
+    cb.checked=false;
+  });
+
   savedIngredients=[];
   localStorage.setItem("drinkIngredients",JSON.stringify([]));
   window.smartCloudSave?.("drinkIngredients",[]);
+
   updateResults();
 });
 
 /* SURPRISE ME */
 
 document.getElementById("surprise").addEventListener("click",()=>{
-  document.querySelectorAll(".drink.highlight").forEach(d=>d.classList.remove("highlight"));
-  const cards=Array.from(resultsDiv.children).filter(d=>d.classList.contains("drink"));
+  document.querySelectorAll(".drink.highlight").forEach(d=>{
+    d.classList.remove("highlight");
+  });
+
+  const cards=Array.from(resultsDiv.children)
+    .filter(d=>d.classList.contains("drink"));
+
   if(!cards.length)return;
+
   const pick=cards[Math.floor(Math.random()*cards.length)];
   const drinkName=pick.dataset.drink;
+
   openDrinkKey="results|"+drinkName;
   updateResults({restorePosition:false});
+
   requestAnimationFrame(()=>{
-    const opened=Array.from(resultsDiv.children).find(d=>d.classList.contains("drink")&&d.dataset.drink===drinkName);
+    const opened=Array.from(resultsDiv.children).find(d=>
+      d.classList.contains("drink")&&d.dataset.drink===drinkName
+    );
+
     if(opened){
       opened.classList.add("highlight","open");
       opened.scrollIntoView({behavior:"smooth",block:"center"});
