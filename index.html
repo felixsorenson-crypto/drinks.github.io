@@ -1067,19 +1067,28 @@ function selectedIngredients(){
 function saveIngredients(){
   savedIngredients=selectedIngredients();
   localStorage.setItem("drinkIngredients",JSON.stringify(savedIngredients));
-  window.smartCloudSave("drinkIngredients",savedIngredients);
+  window.smartCloudSave?.("drinkIngredients",savedIngredients);
 }
 
 function saveFavorites(){
   localStorage.setItem("drinkFavorites",JSON.stringify(favorites));
-  window.smartCloudSave("drinkFavorites",favorites);
+  window.smartCloudSave?.("drinkFavorites",favorites);
 }
 
 function saveRatings(){
   localStorage.setItem("drinkRatingsV1",JSON.stringify(ratings));
-  window.smartCloudSave("drinkRatingsV1",ratings);
+  window.smartCloudSave?.("drinkRatingsV1",ratings);
 }
 
+function saveShopping(){
+  localStorage.setItem("drinkShoppingDrinks",JSON.stringify(shoppingDrinks));
+  localStorage.setItem("drinkPurchasedShopping",JSON.stringify(purchasedShopping));
+  localStorage.setItem("drinkAutoAddedShopping",JSON.stringify(autoAddedShopping));
+
+  window.smartCloudSave?.("drinkShoppingDrinks",shoppingDrinks);
+  window.smartCloudSave?.("drinkPurchasedShopping",purchasedShopping);
+  window.smartCloudSave?.("drinkAutoAddedShopping",autoAddedShopping);
+}
 function renderMyDrinks(){
   const rated=drinks
     .filter(d=>
