@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="sv">
 <head>
@@ -49,6 +50,83 @@ details.section > summary::after {
   color:#777;
 }
 details.section[open] > summary::after { content:"−"; }
+
+/* KONTO */
+
+.account-panel {
+  background:#fff;
+  border:1px solid #ddd;
+  border-radius:12px;
+  padding:.85rem;
+  margin:1rem 0;
+}
+
+.account-toggle {
+  width:100%;
+  border:0;
+  background:transparent;
+  font-weight:700;
+  font-size:1rem;
+  text-align:left;
+  padding:.25rem;
+}
+
+.account-toggle::after {
+  content:"＋";
+  float:right;
+  color:#777;
+}
+
+.account-panel.expanded .account-toggle::after {
+  content:"−";
+}
+
+.account-content {
+  display:none;
+  padding:.75rem .2rem .2rem;
+}
+
+.account-panel.expanded .account-content {
+  display:block;
+}
+
+.account-content input {
+  display:block;
+  width:100%;
+  padding:12px;
+  margin:.55rem 0;
+  border:1px solid #ccc;
+  border-radius:9px;
+  font:inherit;
+  font-size:16px;
+}
+
+.account-buttons {
+  display:flex;
+  flex-wrap:wrap;
+  gap:.5rem;
+  margin-top:.7rem;
+}
+
+.account-status {
+  padding:.55rem .7rem;
+  background:#f3f3f3;
+  border-radius:8px;
+  font-size:.9rem;
+  margin:.5rem 0;
+}
+
+.account-message {
+  min-height:1.3em;
+  font-size:.88rem;
+  margin:.6rem 0 0;
+  overflow-wrap:anywhere;
+}
+
+.account-message.error { color:#c62828; }
+.account-message.success { color:#26834a; }
+
+.hidden { display:none !important; }
 
 /* BARSKÅP */
 
@@ -400,10 +478,59 @@ details.section[open] > summary::after { content:"−"; }
 <h1>🍹 Drinkassistent</h1>
 <p>Markera vad du har hemma – eller hitta drinkar att handla ingredienser till.</p>
 
+<!-- KONTO -->
+
+<div class="account-panel" id="accountPanel">
+  <button type="button" class="account-toggle" id="accountToggle">
+    👤 Konto / logga in
+  </button>
+
+  <div class="account-content">
+    <div class="account-status" id="accountStatus">
+      Gästläge – data sparas lokalt på denna enhet.
+    </div>
+
+    <p class="muted">
+      Logga in för att spara och synkronisera dina drinkar mellan enheter.
+    </p>
+
+    <input
+      type="email"
+      id="accountEmail"
+      placeholder="E-postadress"
+      autocomplete="email">
+
+    <input
+      type="password"
+      id="accountPassword"
+      placeholder="Lösenord"
+      autocomplete="current-password">
+
+    <div class="account-buttons">
+      <button class="action-btn" type="button" id="accountRegister">
+        Skapa konto
+      </button>
+
+      <button class="action-btn" type="button" id="accountLogin">
+        Logga in
+      </button>
+
+      <button class="action-btn" type="button" id="accountReset">
+        Glömt lösenord?
+      </button>
+
+      <button class="action-btn hidden" type="button" id="accountLogout">
+        Logga ut
+      </button>
+    </div>
+
+    <p class="account-message" id="accountMessage" aria-live="polite"></p>
+  </div>
+</div>
+
 <details class="section" id="favoritesSection" open>
   <summary>⭐ Mina favoriter</summary>
   <div id="favorites"></div>
-  
 </details>
 
 <details class="section" id="myDrinksSection">
@@ -412,8 +539,6 @@ details.section[open] > summary::after { content:"−"; }
 </details>
 
 <details class="section" id="barSection">
-  
-  
   <summary>🥃 Mitt barskåp</summary>
   <div id="ingredients"></div>
   <button class="action-btn" id="resetIngredients">
@@ -451,6 +576,12 @@ autocomplete="off">
 href="mailto:drinkar.cocktails@gmail.com?subject=Support">
 ✉️ Support / Kontakta oss
 </a>
+
+<!-- SMART PLATFORM KONFIGURATION -->
+<script src="https://felixsorenson-crypto.github.io/Smart-Platform/config.js"></script>
+<script>
+window.SMART_PLATFORM_APP_ID = "drinks";
+</script>
 
 <script>
 
@@ -501,8 +632,6 @@ const drinks = [
 {name:"Manhattan",recipe:[["Whisky","6 cl"],["Sweet Vermouth","2 cl"],["Angostura","2 dash"]],steps:"Rör ingredienserna med is och sila upp i ett kylt cocktailglas.",garnishes:["Körsbär"],profiles:["Starkt"]},
 {name:"Rob Roy",recipe:[["Whisky","6 cl"],["Sweet Vermouth","2 cl"],["Angostura","2 dash"]],steps:"Rör ingredienserna med is och sila upp i ett kylt cocktailglas. Skotsk whisky är typisk.",garnishes:["Körsbär"],profiles:["Starkt"]},
 {name:"Batanga",recipe:[["Tequila","4 cl"],["Limejuice","1 cl"],["Cola","Toppa upp"],["Salt","Till glaskanten"]],steps:"Doppa glaskanten i limejuice och sedan salt. Fyll glaset med is, häll i tequila och toppa med cola.",profiles:["Sött","Bubbligt"]},
-
-
 {name:"Margarita",recipe:[["Tequila","4 cl"],["Apelsinlikör","2 cl"],["Limejuice","2 cl"]],steps:"Skaka ingredienserna med is och sila upp i ett kylt cocktailglas, gärna med saltad kant.",profiles:["Surt","Starkt"]},
 {name:"Sidecar",recipe:[["Cognac","5 cl"],["Apelsinlikör","2 cl"],["Citronjuice","2 cl"]],steps:"Skaka ingredienserna med is och sila upp i ett kylt cocktailglas, gärna med sockrad kant.",profiles:["Surt","Starkt"]},
 {name:"Amaretto Sour",recipe:[["Amaretto","5 cl"],["Citronjuice","3 cl"],["Sockerlag","1.5 cl"],["Äggvita","1.5 cl"]],steps:"Torrskaka först utan is. Skaka sedan med is och sila upp över is.",profiles:["Sött","Surt"]},
@@ -521,7 +650,6 @@ const drinks = [
 {name:"Irish Coffee",recipe:[["Whisky","4 cl"],["Kaffe","Toppa upp"],["Farinsocker","1 barsked"],["Grädde","Lättvispad"]],steps:"Lös upp farinsocker i varmt kaffe, tillsätt whisky och toppa med lättvispad grädde.",profiles:["Sött","Krämigt","Kaffe"]},
 {name:"Kaffe Karlsson",recipe:[["Baileys","2 cl"],["Apelsinlikör","2 cl"],["Kaffe","Toppa upp"],["Grädde","Lättvispad"]],steps:"Häll Baileys och apelsinlikör i ett glas, fyll på med varmt kaffe och toppa med lättvispad grädde.",profiles:["Sött","Krämigt","Kaffe"]}
 ];
-
 
 const profileOptions = [
 {name:"Sött",emoji:"🍬"},
@@ -556,7 +684,379 @@ let autoAddedShopping=JSON.parse(localStorage.getItem("drinkAutoAddedShopping")|
 let openDrinkKey=null;
 let openShoppingRecipes=new Set();
 
-/* GEMENSAMMA HJÄLPFUNKTIONER */
+/* ================================
+   SMART PLATFORM – MOLNSYNK
+================================ */
+
+const CLOUD_APP_ID = "drinks";
+
+const CLOUD_KEYS = [
+  "drinkFavorites",
+  "drinkRatingsV1",
+  "drinkIngredients",
+  "drinkShoppingDrinks",
+  "drinkPurchasedShopping",
+  "drinkAutoAddedShopping"
+];
+
+let smartPlatform = null;
+let cloudUser = null;
+let cloudReady = false;
+let cloudSaveQueue = Promise.resolve();
+
+const accountPanel = document.getElementById("accountPanel");
+const accountToggle = document.getElementById("accountToggle");
+const accountStatus = document.getElementById("accountStatus");
+const accountMessage = document.getElementById("accountMessage");
+const accountEmail = document.getElementById("accountEmail");
+const accountPassword = document.getElementById("accountPassword");
+const accountRegister = document.getElementById("accountRegister");
+const accountLogin = document.getElementById("accountLogin");
+const accountReset = document.getElementById("accountReset");
+const accountLogout = document.getElementById("accountLogout");
+
+function showAccountMessage(message,type="") {
+  accountMessage.textContent = message;
+  accountMessage.className = "account-message";
+  if(type) accountMessage.classList.add(type);
+}
+
+function setAccountStatus(message) {
+  accountStatus.textContent = message;
+}
+
+function updateAccountUI(user) {
+  cloudUser = user || null;
+
+  if(cloudUser) {
+    setAccountStatus("Inloggad: " + cloudUser.email);
+    accountToggle.textContent = "👤 Konto – inloggad";
+    accountLogout.classList.remove("hidden");
+    accountRegister.classList.add("hidden");
+    accountLogin.classList.add("hidden");
+    accountReset.classList.add("hidden");
+    accountPassword.classList.add("hidden");
+    accountEmail.classList.add("hidden");
+  } else {
+    setAccountStatus("Gästläge – data sparas lokalt på denna enhet.");
+    accountToggle.textContent = "👤 Konto / logga in";
+    accountLogout.classList.add("hidden");
+    accountRegister.classList.remove("hidden");
+    accountLogin.classList.remove("hidden");
+    accountReset.classList.remove("hidden");
+    accountPassword.classList.remove("hidden");
+    accountEmail.classList.remove("hidden");
+  }
+}
+
+accountToggle.addEventListener("click",()=>{
+  accountPanel.classList.toggle("expanded");
+});
+
+/*
+  Sparar en kopia i molnet.
+  Sparningen köas så att flera snabba ändringar inte
+  skriver över varandra i fel ordning.
+*/
+async function saveToCloud(key,value) {
+  if(!cloudReady || !cloudUser || !smartPlatform) return;
+
+  const snapshot = JSON.parse(JSON.stringify(value));
+
+  cloudSaveQueue = cloudSaveQueue
+    .then(async()=>{
+      if(!cloudUser) return;
+      await smartPlatform.data.set(CLOUD_APP_ID,key,snapshot);
+    })
+    .catch(error=>{
+      console.error("Molnsparning misslyckades:",error);
+      showAccountMessage(
+        "Kunde inte spara till molnet: " + (error.message || error),
+        "error"
+      );
+    });
+
+  return cloudSaveQueue;
+}
+
+/* Tillgänglig för appens vanliga sparfunktioner. */
+window.smartCloudSave = saveToCloud;
+
+/*
+  Säker första synkronisering.
+
+  - Lokal data + tomt moln: kopiera lokal data till molnet.
+  - Tom lokal data + molndata: hämta molndata lokalt.
+  - Data på båda ställena: skriv inte över någonting.
+
+  Om molndata hämtas laddas sidan om så att appens
+  variabler läses in från den uppdaterade localStorage.
+*/
+async function synchronizeCloudData() {
+  let imported = false;
+  let migrated = 0;
+  let conflicts = 0;
+
+  cloudReady = false;
+
+  for(const key of CLOUD_KEYS) {
+    const localRaw = localStorage.getItem(key);
+
+    let localValue = null;
+    if(localRaw !== null) {
+      try {
+        localValue = JSON.parse(localRaw);
+      } catch(error) {
+        console.warn("Kunde inte läsa lokal data:",key,error);
+        continue;
+      }
+    }
+
+    const cloudValue = await smartPlatform.data.get(CLOUD_APP_ID,key);
+
+    if(localRaw !== null && cloudValue === null) {
+      await smartPlatform.data.set(CLOUD_APP_ID,key,localValue);
+      migrated++;
+    } else if(localRaw === null && cloudValue !== null) {
+      localStorage.setItem(key,JSON.stringify(cloudValue));
+      imported = true;
+    } else if(localRaw !== null && cloudValue !== null) {
+      conflicts++;
+    }
+  }
+
+  cloudReady = true;
+
+  if(imported) {
+    sessionStorage.setItem(
+      "drinkCloudSyncMessage",
+      "Molndata har hämtats till den här enheten."
+    );
+    location.reload();
+    return;
+  }
+
+  if(conflicts > 0) {
+    showAccountMessage(
+      "Inloggad och ansluten. " +
+      conflicts +
+      " datanycklar finns både lokalt och i molnet. " +
+      "Ingenting skrevs över automatiskt. " +
+      "Nästa ändring du gör sparas till molnet.",
+      "success"
+    );
+  } else if(migrated > 0) {
+    showAccountMessage(
+      "Klart! Din lokala data har kopierats till molnet (" +
+      migrated + " delar).",
+      "success"
+    );
+  } else {
+    showAccountMessage(
+      "Dina uppgifter är synkroniserade med molnet.",
+      "success"
+    );
+  }
+}
+
+/* Visa resultatet efter en eventuell omladdning. */
+const syncMessage = sessionStorage.getItem("drinkCloudSyncMessage");
+if(syncMessage) {
+  sessionStorage.removeItem("drinkCloudSyncMessage");
+  showAccountMessage(syncMessage,"success");
+}
+
+/* Kontrollera att Smart Platform laddats. */
+async function initializeSmartPlatform() {
+  try {
+    const module = await import(
+      "https://felixsorenson-crypto.github.io/Smart-Platform/smart-platform.js"
+    );
+
+    smartPlatform = module.SmartPlatform;
+
+    const {data,error} = await smartPlatform.auth.getUser();
+
+    if(error) throw error;
+
+    if(data.user) {
+      updateAccountUI(data.user);
+      await synchronizeCloudData();
+    } else {
+      updateAccountUI(null);
+      cloudReady = false;
+    }
+
+    smartPlatform.auth.onChange(async(event,session)=>{
+      const user = session?.user || null;
+      const previousUser = cloudUser?.id || null;
+      const nextUser = user?.id || null;
+
+      updateAccountUI(user);
+
+      if(nextUser && nextUser !== previousUser) {
+        cloudReady = false;
+
+        try {
+          await synchronizeCloudData();
+        } catch(error) {
+          cloudReady = false;
+          showAccountMessage(
+            "Inloggad, men synkroniseringen misslyckades: " +
+            (error.message || error),
+            "error"
+          );
+        }
+      }
+
+      if(!user) {
+        cloudReady = false;
+      }
+    });
+
+  } catch(error) {
+    console.error("Smart Platform kunde inte startas:",error);
+    setAccountStatus("Molnanslutningen kunde inte startas.");
+    showAccountMessage(
+      "Kunde inte ansluta till Smart Platform: " +
+      (error.message || error),
+      "error"
+    );
+  }
+}
+
+/* SKAPA KONTO */
+
+accountRegister.addEventListener("click",async()=>{
+  const email = accountEmail.value.trim();
+  const password = accountPassword.value;
+
+  if(!email || !password) {
+    showAccountMessage("Fyll i e-postadress och lösenord.","error");
+    return;
+  }
+
+  if(password.length < 6) {
+    showAccountMessage("Lösenordet måste innehålla minst 6 tecken.","error");
+    return;
+  }
+
+  accountRegister.disabled = true;
+
+  try {
+    if(!smartPlatform) throw new Error("Molnanslutningen är inte klar.");
+
+    const {data,error} = await smartPlatform.auth.register(email,password);
+    if(error) throw error;
+
+    if(data.user && !data.session) {
+      showAccountMessage(
+        "Kontot är skapat! Kontrollera din e-post och bekräfta kontot innan du loggar in.",
+        "success"
+      );
+    } else if(data.user) {
+      updateAccountUI(data.user);
+      await synchronizeCloudData();
+    }
+  } catch(error) {
+    showAccountMessage(
+      "Kunde inte skapa konto: " + (error.message || error),
+      "error"
+    );
+  } finally {
+    accountRegister.disabled = false;
+  }
+});
+
+/* LOGGA IN */
+
+accountLogin.addEventListener("click",async()=>{
+  const email = accountEmail.value.trim();
+  const password = accountPassword.value;
+
+  if(!email || !password) {
+    showAccountMessage("Fyll i e-postadress och lösenord.","error");
+    return;
+  }
+
+  accountLogin.disabled = true;
+
+  try {
+    if(!smartPlatform) throw new Error("Molnanslutningen är inte klar.");
+
+    const {data,error} = await smartPlatform.auth.login(email,password);
+    if(error) throw error;
+
+    updateAccountUI(data.user);
+    await synchronizeCloudData();
+
+  } catch(error) {
+    cloudReady = false;
+    showAccountMessage(
+      "Kunde inte logga in: " + (error.message || error),
+      "error"
+    );
+  } finally {
+    accountLogin.disabled = false;
+  }
+});
+
+/* ÅTERSTÄLL LÖSENORD */
+
+accountReset.addEventListener("click",async()=>{
+  const email = accountEmail.value.trim();
+
+  if(!email) {
+    showAccountMessage(
+      "Skriv in din e-postadress först.",
+      "error"
+    );
+    return;
+  }
+
+  try {
+    if(!smartPlatform) throw new Error("Molnanslutningen är inte klar.");
+
+    const {error} = await smartPlatform.auth.resetPassword(email);
+    if(error) throw error;
+
+    showAccountMessage(
+      "Om adressen finns registrerad skickas instruktioner för att återställa lösenordet.",
+      "success"
+    );
+  } catch(error) {
+    showAccountMessage(
+      "Kunde inte skicka återställningsmejl: " + (error.message || error),
+      "error"
+    );
+  }
+});
+
+/* LOGGA UT */
+
+accountLogout.addEventListener("click",async()=>{
+  try {
+    if(!smartPlatform) return;
+
+    cloudReady = false;
+    await smartPlatform.auth.logout();
+
+    updateAccountUI(null);
+    showAccountMessage(
+      "Du är utloggad. Dina lokala uppgifter finns kvar på den här enheten.",
+      "success"
+    );
+  } catch(error) {
+    showAccountMessage(
+      "Kunde inte logga ut: " + (error.message || error),
+      "error"
+    );
+  }
+});
+
+/* ================================
+   GEMENSAMMA HJÄLPFUNKTIONER
+================================ */
 
 function selectedIngredients(){
   return Array.from(
@@ -567,14 +1067,17 @@ function selectedIngredients(){
 function saveIngredients(){
   savedIngredients=selectedIngredients();
   localStorage.setItem("drinkIngredients",JSON.stringify(savedIngredients));
+  window.smartCloudSave("drinkIngredients",savedIngredients);
 }
 
 function saveFavorites(){
   localStorage.setItem("drinkFavorites",JSON.stringify(favorites));
+  window.smartCloudSave("drinkFavorites",favorites);
 }
 
 function saveRatings(){
   localStorage.setItem("drinkRatingsV1",JSON.stringify(ratings));
+  window.smartCloudSave("drinkRatingsV1",ratings);
 }
 
 function renderMyDrinks(){
@@ -633,6 +1136,10 @@ function saveShopping(){
   localStorage.setItem("drinkShoppingDrinks",JSON.stringify(shoppingDrinks));
   localStorage.setItem("drinkPurchasedShopping",JSON.stringify(purchasedShopping));
   localStorage.setItem("drinkAutoAddedShopping",JSON.stringify(autoAddedShopping));
+
+  window.smartCloudSave("drinkShoppingDrinks",shoppingDrinks);
+  window.smartCloudSave("drinkPurchasedShopping",purchasedShopping);
+  window.smartCloudSave("drinkAutoAddedShopping",autoAddedShopping);
 }
 
 function esc(s){
@@ -732,7 +1239,7 @@ function renderFavorites(){
 
   const selected=selectedIngredients();
 
-const favs=drinks.filter(d=>favorites.includes(d.name));
+  const favs=drinks.filter(d=>favorites.includes(d.name));
 
   document.querySelector("#favoritesSection summary").textContent=
     `⭐ Mina favoriter (${favs.length})`;
@@ -754,7 +1261,6 @@ const favs=drinks.filter(d=>favorites.includes(d.name));
 function toggleFavorite(drinkName,sourceCard){
   const fromFavorites=sourceCard?.closest("#favorites");
 
-  // Välj ett element som finns kvar efter omrenderingen.
   let anchor=sourceCard;
 
   if(fromFavorites){
@@ -786,7 +1292,6 @@ function toggleFavorite(drinkName,sourceCard){
     btn.setAttribute("aria-label",btn.title);
   });
 
-  // Kompensera för att favoritsektionen kan ha ändrat höjd.
   if(anchor&&oldTop!==null){
     requestAnimationFrame(()=>{
       if(anchor.isConnected){
@@ -927,7 +1432,6 @@ function renderShoppingList(){
         så samlar vi ingredienserna här.
       </p>
     `;
-
     return;
   }
 
@@ -1095,7 +1599,6 @@ function renderShoppingList(){
 
 /* DRINKKORT */
 
-
 function createDrinkCard(drink,selected,context="results"){
   const base=drink.recipe.map(r=>r[0]);
   const missing=base.filter(x=>!selected.includes(x));
@@ -1161,8 +1664,6 @@ function createDrinkCard(drink,selected,context="results"){
   details.innerHTML=`
     <p><small>Smakprofil: ${esc(profile||"Ej angiven")}</small></p>
 
-
-
     <h4>Recept</h4>
 
     ${missing.length
@@ -1189,8 +1690,8 @@ function createDrinkCard(drink,selected,context="results"){
             :"🛒 + Inköpslista")}
       </button>
     </div>
-    
-        <div class="rating-panel">
+
+    <div class="rating-panel">
       <strong>Ditt betyg</strong>
 
       <div class="rating-stars" role="group"
@@ -1260,13 +1761,11 @@ function createDrinkCard(drink,selected,context="results"){
   return card;
 }
 
-
 /* UPPDATERA RESULTAT */
 
 function updateResults({restorePosition=true}={}){
   const active=document.activeElement;
 
-  // Spara positionen för en kontroll som kommer byggas om.
   const activeShopItem=active?.matches?.("[data-shop-item]")
     ?active.dataset.shopItem:null;
 
@@ -1282,10 +1781,10 @@ function updateResults({restorePosition=true}={}){
   const term=searchInput.value.toLowerCase().trim();
 
   saveIngredients();
-renderFavorites();
-renderMyDrinks();
+  renderFavorites();
+  renderMyDrinks();
 
-const filtered=drinks.filter(d=>{
+  const filtered=drinks.filter(d=>{
     const matchesSearch=
       !term||
       d.name.toLowerCase().includes(term)||
@@ -1319,10 +1818,10 @@ const filtered=drinks.filter(d=>{
   });
 
   ranked.sort((a,b)=>
-  Number(b.possible)-Number(a.possible)||
-  b.count-a.count||
-  drinks.indexOf(a.drink)-drinks.indexOf(b.drink)
-);
+    Number(b.possible)-Number(a.possible)||
+    b.count-a.count||
+    drinks.indexOf(a.drink)-drinks.indexOf(b.drink)
+  );
 
   resultsDiv.innerHTML="";
 
@@ -1343,7 +1842,6 @@ const filtered=drinks.filter(d=>{
 
   renderShoppingList();
 
-  // Återställ kontrollens position efter ombyggnaden.
   if(restorePosition){
     requestAnimationFrame(()=>{
       let target=null;
@@ -1404,6 +1902,7 @@ document.getElementById("resetIngredients")
 
     savedIngredients=[];
     localStorage.removeItem("drinkIngredients");
+    window.smartCloudSave("drinkIngredients",[]);
 
     updateResults();
   });
@@ -1423,10 +1922,8 @@ document.getElementById("surprise")
     const pick=cards[Math.floor(Math.random()*cards.length)];
     const drinkName=pick.dataset.drink;
 
-    // Spara vilken drink som ska öppnas.
     openDrinkKey="results|"+drinkName;
 
-    // Bygg om resultaten utan att återställa scrollpositionen.
     updateResults({restorePosition:false});
 
     requestAnimationFrame(()=>{
@@ -1450,6 +1947,7 @@ document.getElementById("surprise")
 /* STARTA APPEN */
 
 updateResults();
+initializeSmartPlatform();
 
 </script>
 </body>
