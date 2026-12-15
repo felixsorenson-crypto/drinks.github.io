@@ -15,17 +15,22 @@ details.section>summary{cursor:pointer;font-weight:700;font-size:1.1rem;list-sty
 details.section>summary::-webkit-details-marker{display:none}
 details.section>summary::after{content:"＋";float:right;color:#777}
 details.section[open]>summary::after{content:"−"}
-.account-panel{background:#fff;border:1px solid #ddd;border-radius:12px;padding:.85rem;margin:1rem 0}
-.account-toggle{width:100%;border:0;background:transparent;font-weight:700;font-size:1rem;text-align:left;padding:.25rem}
+.account-panel{background:#fff;border:2px solid #3983d6;border-radius:12px;padding:1rem;margin:1rem 0}
+.account-toggle{width:100%;border:0;background:transparent;font-weight:700;font-size:1.05rem;text-align:left;padding:.25rem}
 .account-toggle::after{content:"＋";float:right;color:#777}
 .account-panel.expanded .account-toggle::after{content:"−"}
 .account-content{display:none;padding:.75rem .2rem .2rem}
 .account-panel.expanded .account-content{display:block}
 .account-content input{display:block;width:100%;padding:12px;margin:.55rem 0;border:1px solid #ccc;border-radius:9px;font:inherit;font-size:16px}
 .account-buttons{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.7rem}
-.account-status{padding:.55rem .7rem;background:#f3f3f3;border-radius:8px;font-size:.9rem;margin:.5rem 0}
+.account-status{padding:.65rem .75rem;background:#f3f3f3;border-radius:8px;font-size:.9rem;margin:.5rem 0}
 .account-message{min-height:1.3em;font-size:.88rem;margin:.6rem 0 0;overflow-wrap:anywhere}
 .account-message.error{color:#c62828}.account-message.success{color:#26834a}
+.account-intro{background:#edf5ff;border-radius:9px;padding:.8rem;margin:.7rem 0;font-size:.92rem}
+.account-intro strong{display:block;margin-bottom:.25rem}
+.account-buttons .action-btn{font-weight:600}
+#accountLogin{background:#173f67;color:#fff;border-color:#173f67}
+#accountRegister{background:#f4f4f4}
 .hidden{display:none!important}
 #ingredients{display:grid;grid-template-columns:1fr;gap:.65rem;margin-top:1rem}
 .category{border:1px solid #eee;border-radius:9px;padding:.65rem;min-width:0}
@@ -91,20 +96,28 @@ details.section[open]>summary::after{content:"−"}
 <h1>🍹 Drinkassistent</h1>
 <p>Markera vad du har hemma – eller hitta drinkar att handla ingredienser till.</p>
 
-<div class="account-panel" id="accountPanel">
-<button type="button" class="account-toggle" id="accountToggle">👤 Konto / logga in</button>
+<div class="account-panel expanded" id="accountPanel">
+<button type="button" class="account-toggle" id="accountToggle">👤 Logga in / skapa konto</button>
 <div class="account-content">
 <div class="account-status" id="accountStatus">Gästläge – data sparas lokalt på denna enhet.</div>
-<p class="muted">Logga in för att spara och synkronisera dina drinkar mellan enheter.</p>
+
+<div class="account-intro" id="accountIntro">
+<strong>☁️ Logga in för att spara dina drinkar</strong>
+Skapa ett konto eller logga in för att synkronisera favoriter, betyg, barskåp och inköpslista mellan dina enheter.
+</div>
+
 <input type="email" id="accountEmail" placeholder="E-postadress" autocomplete="email">
 <input type="password" id="accountPassword" placeholder="Lösenord" autocomplete="current-password">
+
 <div class="account-buttons">
-<button class="action-btn" type="button" id="accountRegister">Skapa konto</button>
 <button class="action-btn" type="button" id="accountLogin">Logga in</button>
+<button class="action-btn" type="button" id="accountRegister">Skapa konto</button>
 <button class="action-btn" type="button" id="accountReset">Glömt lösenord?</button>
 <button class="action-btn hidden" type="button" id="accountLogout">Logga ut</button>
 </div>
+
 <p class="account-message" id="accountMessage" aria-live="polite"></p>
+<p class="muted" id="guestNote">Du kan också använda appen utan konto. Dina ändringar sparas då bara i webbläsaren på den här enheten.</p>
 </div>
 </div>
 
@@ -225,6 +238,15 @@ const CLOUD_KEYS=[
 const CLOUD_INIT_KEY="__smart_sync_initialized_v1";
 const LOCAL_META_PREFIX="smart-platform-meta:"+CLOUD_APP_ID+":";
 
+const CLOUD_DEFAULTS={
+drinkFavorites:[],
+drinkRatingsV1:{},
+drinkIngredients:[],
+drinkShoppingDrinks:[],
+drinkPurchasedShopping:[],
+drinkAutoAddedShopping:[]
+};
+
 let smartPlatform=null;
 let cloudUser=null;
 let cloudReady=false;
@@ -243,6 +265,8 @@ const accountRegister=document.getElementById("accountRegister");
 const accountLogin=document.getElementById("accountLogin");
 const accountReset=document.getElementById("accountReset");
 const accountLogout=document.getElementById("accountLogout");
+const accountIntro=document.getElementById("accountIntro");
+const guestNote=document.getElementById("guestNote");
 
 function showAccountMessage(message,type=""){
   accountMessage.textContent=message;
@@ -250,10 +274,12 @@ function showAccountMessage(message,type=""){
   if(type)accountMessage.classList.add(type);
 }
 function setAccountStatus(message){accountStatus.textContent=message}
+
 function updateAccountUI(user){
   cloudUser=user||null;
+
   if(cloudUser){
-    setAccountStatus("Inloggad: "+cloudUser.email);
+    setAccountStatus("☁️ Inloggad: "+cloudUser.email);
     accountToggle.textContent="👤 Konto – inloggad";
     accountLogout.classList.remove("hidden");
     accountRegister.classList.add("hidden");
@@ -261,28 +287,32 @@ function updateAccountUI(user){
     accountReset.classList.add("hidden");
     accountPassword.classList.add("hidden");
     accountEmail.classList.add("hidden");
+    accountIntro.classList.add("hidden");
+    guestNote.classList.add("hidden");
+    accountPanel.classList.remove("expanded");
   }else{
-    setAccountStatus("Gästläge – data sparas lokalt på denna enhet.");
-    accountToggle.textContent="👤 Konto / logga in";
+    setAccountStatus("👤 Gästläge – data sparas lokalt på denna enhet.");
+    accountToggle.textContent="👤 Logga in / skapa konto";
     accountLogout.classList.add("hidden");
     accountRegister.classList.remove("hidden");
     accountLogin.classList.remove("hidden");
     accountReset.classList.remove("hidden");
     accountPassword.classList.remove("hidden");
     accountEmail.classList.remove("hidden");
+    accountIntro.classList.remove("hidden");
+    guestNote.classList.remove("hidden");
+    accountPanel.classList.add("expanded");
   }
 }
+
 accountToggle.addEventListener("click",()=>accountPanel.classList.toggle("expanded"));
 
 function metaKey(key){return LOCAL_META_PREFIX+key}
-function getLocalTimestamp(key){
-  return localStorage.getItem(metaKey(key));
-}
+function getLocalTimestamp(key){return localStorage.getItem(metaKey(key))}
 function setLocalTimestamp(key,timestamp){
   if(timestamp)localStorage.setItem(metaKey(key),timestamp);
 }
 
-/* Stöd för båda varianterna av Smart Platform-svarets fältnamn. */
 function cloudValue(result){
   if(!result)return null;
   if(Object.prototype.hasOwnProperty.call(result,"value"))return result.value;
@@ -300,7 +330,7 @@ function setLocalData(key,value){
   localStorage.setItem(key,JSON.stringify(value));
 }
 function getCurrentValue(key){
-  return readLocal(key,null);
+  return readLocal(key,CLOUD_DEFAULTS[key]);
 }
 function refreshAppFromLocalStorage(){
   favorites=readLocal("drinkFavorites",[]);
@@ -317,10 +347,7 @@ function refreshAppFromLocalStorage(){
   updateResults({restorePosition:false});
 }
 
-/*
- * Sparningar köas. Varje köpost kontrollerar att den fortfarande
- * är den senaste lokala versionen innan den skickas till molnet.
- */
+/* Sparningar köas och skickas bara när användaren är inloggad. */
 async function saveToCloud(key,value){
   if(!CLOUD_KEYS.includes(key))return;
 
@@ -371,27 +398,87 @@ async function flushPendingSaves(){
 }
 
 /*
- * Synkronisering:
- * - Första enheten etablerar molnets startläge med lokal data.
- * - Efter etableringen hämtar nya enheter molndata om lokal tidsstämpel saknas.
- * - Om båda har data jämförs tidsstämplarna.
- * - Ändringar som saknar lokal tidsstämpel på en redan initierad
- *   enhet betraktas som äldre än molndata.
+ * Tre lägen:
+ * restore   = kontots data ersätter lokal gästdata.
+ * overwrite = lokal data skrivs till kontot efter aktiv bekräftelse.
+ * normal    = vanlig synkronisering mellan redan synkroniserade enheter.
  */
-async function runCloudSynchronization(){
+async function runCloudSynchronization(syncMode="normal"){
   if(!smartPlatform||!cloudUser)return;
 
   const syncingUserId=cloudUser.id;
   cloudReady=false;
+
   await flushPendingSaves();
+
+  let imported=0;
+  let uploaded=0;
+
+  if(syncMode==="restore"){
+    for(const key of CLOUD_KEYS){
+      if(!cloudUser||cloudUser.id!==syncingUserId)return;
+
+      const cloudResult=await smartPlatform.data.getWithMeta(
+        CLOUD_APP_ID,key
+      );
+
+      const remoteValue=cloudValue(cloudResult);
+      const remoteTimestamp=cloudTimestamp(cloudResult);
+
+      if(remoteValue!==null&&remoteValue!==undefined){
+        setLocalData(key,remoteValue);
+        if(remoteTimestamp)setLocalTimestamp(key,remoteTimestamp);
+        imported++;
+      }else{
+        setLocalData(key,CLOUD_DEFAULTS[key]);
+        localStorage.removeItem(metaKey(key));
+      }
+    }
+
+    await smartPlatform.data.setWithMeta(
+      CLOUD_APP_ID,CLOUD_INIT_KEY,{initialized:true}
+    );
+
+    refreshAppFromLocalStorage();
+    cloudReady=true;
+
+    showAccountMessage(
+      "Klart! Kontots data har hämtats till den här enheten.",
+      "success"
+    );
+    return;
+  }
+
+  if(syncMode==="overwrite"){
+    for(const key of CLOUD_KEYS){
+      if(!cloudUser||cloudUser.id!==syncingUserId)return;
+
+      const localValue=getCurrentValue(key);
+      const saved=await smartPlatform.data.setWithMeta(
+        CLOUD_APP_ID,key,localValue
+      );
+
+      const timestamp=cloudTimestamp(saved);
+      if(timestamp)setLocalTimestamp(key,timestamp);
+      uploaded++;
+    }
+
+    await smartPlatform.data.setWithMeta(
+      CLOUD_APP_ID,CLOUD_INIT_KEY,{initialized:true}
+    );
+
+    cloudReady=true;
+    showAccountMessage(
+      "Klart! Dina lokala uppgifter har sparats till kontot.",
+      "success"
+    );
+    return;
+  }
 
   const markerResult=await smartPlatform.data.getWithMeta(
     CLOUD_APP_ID,CLOUD_INIT_KEY
   );
   const initialized=!!cloudValue(markerResult);
-
-  let imported=0;
-  let uploaded=0;
 
   for(const key of CLOUD_KEYS){
     if(!cloudUser||cloudUser.id!==syncingUserId)return;
@@ -414,7 +501,7 @@ async function runCloudSynchronization(){
 
     const remoteValue=cloudValue(cloudResult);
     const remoteTimestamp=cloudTimestamp(cloudResult);
-    const hasCloudData=cloudResult!==null&&cloudResult!==undefined;
+    const hasCloudData=remoteValue!==null&&remoteValue!==undefined;
 
     const localTime=getLocalTimestamp(key);
     const localMs=validDate(localTime);
@@ -439,10 +526,6 @@ async function runCloudSynchronization(){
       continue;
     }
 
-    /*
-     * Första synkroniseringen: lokal data på den första enheten
-     * används som utgångspunkt, även om en molnrad redan finns.
-     */
     if(!initialized&&!localTime){
       const saved=await smartPlatform.data.setWithMeta(
         CLOUD_APP_ID,key,localValue
@@ -453,9 +536,6 @@ async function runCloudSynchronization(){
       continue;
     }
 
-    /*
-     * En ny enhet utan lokal tidsstämpel ska ta emot molndata.
-     */
     if(!localTime){
       setLocalData(key,remoteValue);
       if(remoteTimestamp)setLocalTimestamp(key,remoteTimestamp);
@@ -487,9 +567,7 @@ async function runCloudSynchronization(){
 
   cloudReady=true;
 
-  if(imported>0){
-    refreshAppFromLocalStorage();
-  }
+  if(imported>0)refreshAppFromLocalStorage();
 
   if(imported||uploaded){
     showAccountMessage(
@@ -502,21 +580,60 @@ async function runCloudSynchronization(){
   }
 }
 
-async function synchronizeCloudData(){
-  if(syncPromise)return syncPromise;
+async function synchronizeCloudData(syncMode="normal"){
+  if(syncPromise){
+    await syncPromise;
+    if(syncMode==="normal")return;
+  }
 
-  syncPromise=runCloudSynchronization().catch(error=>{
+  const task=runCloudSynchronization(syncMode).catch(error=>{
     cloudReady=false;
     console.error("Synkronisering misslyckades:",error);
     showAccountMessage(
       "Synkroniseringen misslyckades: "+(error.message||error),
       "error"
     );
-  }).finally(()=>{
-    syncPromise=null;
   });
 
-  return syncPromise;
+  syncPromise=task;
+
+  try{
+    await task;
+  }finally{
+    if(syncPromise===task)syncPromise=null;
+  }
+}
+
+/* Val vid inloggning på ett befintligt konto. */
+async function chooseLoginSync(){
+  const restore=confirm(
+    "Du är inloggad!\n\n"+
+    "Vill du hämta uppgifterna från ditt konto?\n\n"+
+    "OK = Hämta kontots data och ersätt lokala uppgifter.\n"+
+    "Avbryt = Gå vidare till nästa val."
+  );
+
+  if(restore){
+    await synchronizeCloudData("restore");
+    return;
+  }
+
+  const overwrite=confirm(
+    "Vill du i stället ersätta kontots data med uppgifterna som finns lokalt på den här enheten?\n\n"+
+    "Detta skriver över kontots nuvarande data.\n\n"+
+    "OK = Ersätt kontots data.\n"+
+    "Avbryt = Avbryt synkroniseringen."
+  );
+
+  if(overwrite){
+    await synchronizeCloudData("overwrite");
+  }else{
+    cloudReady=false;
+    showAccountMessage(
+      "Inga uppgifter har skrivits över. Välj ett synkroniseringsalternativ nästa gång du loggar in.",
+      "success"
+    );
+  }
 }
 
 async function initializeSmartPlatform(){
@@ -532,7 +649,8 @@ async function initializeSmartPlatform(){
     const user=data.session?.user||null;
     updateAccountUI(user);
 
-    if(user)await synchronizeCloudData();
+    /* En redan aktiv session ska hämta kontots data, inte ladda upp gästdata. */
+    if(user)await synchronizeCloudData("restore");
 
     smartPlatform.auth.onChange(async(event,session)=>{
       const userNow=session?.user||null;
@@ -546,10 +664,6 @@ async function initializeSmartPlatform(){
 
       updateAccountUI(userNow);
 
-      if(userNow&&previousId!==nextId){
-        await synchronizeCloudData();
-      }
-
       if(!userNow){
         cloudReady=false;
       }
@@ -557,8 +671,8 @@ async function initializeSmartPlatform(){
 
     if(syncTimer)clearInterval(syncTimer);
     syncTimer=setInterval(()=>{
-      if(cloudUser&&document.visibilityState==="visible"){
-        synchronizeCloudData();
+      if(cloudUser&&cloudReady&&document.visibilityState==="visible"){
+        synchronizeCloudData("normal");
       }
     },20000);
 
@@ -573,13 +687,15 @@ async function initializeSmartPlatform(){
 }
 
 window.addEventListener("focus",()=>{
-  if(cloudUser)synchronizeCloudData();
+  if(cloudUser&&cloudReady)synchronizeCloudData("normal");
 });
 document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="visible"&&cloudUser){
-    synchronizeCloudData();
+  if(document.visibilityState==="visible"&&cloudUser&&cloudReady){
+    synchronizeCloudData("normal");
   }
 });
+
+/* SKAPA KONTO */
 
 accountRegister.addEventListener("click",async()=>{
   const email=accountEmail.value.trim();
@@ -608,7 +724,9 @@ accountRegister.addEventListener("click",async()=>{
       );
     }else if(data.user){
       updateAccountUI(data.user);
-      await synchronizeCloudData();
+
+      /* Ett helt nytt konto får en kopia av den lokala gästinformationen. */
+      await synchronizeCloudData("overwrite");
     }
   }catch(error){
     showAccountMessage("Kunde inte skapa konto: "+(error.message||error),"error");
@@ -616,6 +734,8 @@ accountRegister.addEventListener("click",async()=>{
     accountRegister.disabled=false;
   }
 });
+
+/* LOGGA IN */
 
 accountLogin.addEventListener("click",async()=>{
   const email=accountEmail.value.trim();
@@ -634,7 +754,7 @@ accountLogin.addEventListener("click",async()=>{
     if(error)throw error;
 
     updateAccountUI(data.user);
-    await synchronizeCloudData();
+    await chooseLoginSync();
   }catch(error){
     cloudReady=false;
     showAccountMessage("Kunde inte logga in: "+(error.message||error),"error");
@@ -642,6 +762,8 @@ accountLogin.addEventListener("click",async()=>{
     accountLogin.disabled=false;
   }
 });
+
+/* GLÖMT LÖSENORD */
 
 accountReset.addEventListener("click",async()=>{
   const email=accountEmail.value.trim();
@@ -666,10 +788,13 @@ accountReset.addEventListener("click",async()=>{
   }
 });
 
+/* LOGGA UT */
+
 accountLogout.addEventListener("click",async()=>{
   try{
     if(!smartPlatform)return;
 
+    await flushPendingSaves();
     cloudReady=false;
     pendingSaves.clear();
 
@@ -1214,7 +1339,6 @@ function updateResults({restorePosition=true}={}){
   const selected=selectedIngredients();
   const term=searchInput.value.toLowerCase().trim();
 
-  /* En omrendering ska inte räknas som en ändring av barskåpet. */
   renderFavorites();
   renderMyDrinks();
 
